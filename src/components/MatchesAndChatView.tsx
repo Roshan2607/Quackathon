@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -20,6 +20,7 @@ import {
   User,
 } from '../types/domain';
 import { StudentAvatar } from './StudentAvatar';
+import { GlideTabPill, LiquidHeart } from './MotionPrimitives';
 
 interface MatchesAndChatViewProps {
   currentUser: User;
@@ -84,6 +85,8 @@ export const MatchesAndChatView: React.FC<MatchesAndChatViewProps> = React.memo(
     const [shortlistTab, setShortlistTab] = useState<
       'mutual' | 'incoming' | 'interested'
     >('mutual');
+    const [hoveredLikeUid, setHoveredLikeUid] = useState<string | null>(null);
+    const tabsRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
       if (!onRefreshMatchesAndMessages) return;
@@ -231,7 +234,7 @@ export const MatchesAndChatView: React.FC<MatchesAndChatViewProps> = React.memo(
     ]);
 
     return (
-      <div className="space-y-6 max-w-5xl mx-auto">
+      <div className="space-y-6">
         {/* Clean Page Header */}
         <div className="pb-3 border-b border-[#e9e5dd]">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1c1b1b]">
@@ -242,20 +245,28 @@ export const MatchesAndChatView: React.FC<MatchesAndChatViewProps> = React.memo(
         {/* 3-Tab Shortlist Switcher */}
         <div className="space-y-4">
           <div
+            ref={tabsRef}
             role="tablist"
             aria-label="Shortlist categories"
-            className="flex items-center gap-2 border-b border-[#e9e5dd] pb-3 overflow-x-auto"
+            className="relative flex items-center gap-2 border-b border-[#e9e5dd] pb-3 overflow-x-auto"
           >
+            <GlideTabPill
+              containerRef={tabsRef}
+              activeKey={shortlistTab}
+              orientation="horizontal"
+              className="rounded-full bg-[#ffd84d] border border-[#e5be35] shadow-2xs"
+            />
             <button
               type="button"
               role="tab"
+              data-glide-key="mutual"
               aria-selected={shortlistTab === 'mutual'}
               data-testid="shortlist-tab-mutual"
               onClick={() => setShortlistTab('mutual')}
-              className={`quack-chip px-4 py-2 rounded-full text-xs cursor-pointer whitespace-nowrap flex items-center gap-1.5 border ${
+              className={`relative z-10 px-4 py-2 rounded-full text-xs cursor-pointer whitespace-nowrap flex items-center gap-1.5 border border-transparent transition-colors duration-150 ${
                 shortlistTab === 'mutual'
-                  ? 'bg-[#ffd84d] border-[#e5be35] text-[#1c1b1b] font-bold shadow-2xs'
-                  : 'bg-white text-[#746e65] hover:bg-[#f6f3eb] border-[#e9e5dd] font-medium'
+                  ? 'text-[#1c1b1b] font-bold'
+                  : 'text-[#746e65] hover:text-[#1c1b1b] hover:bg-[#f6f3eb] font-medium'
               }`}
             >
               <span>Mutual Matches</span>
@@ -273,13 +284,14 @@ export const MatchesAndChatView: React.FC<MatchesAndChatViewProps> = React.memo(
             <button
               type="button"
               role="tab"
+              data-glide-key="incoming"
               aria-selected={shortlistTab === 'incoming'}
               data-testid="shortlist-tab-incoming"
               onClick={() => setShortlistTab('incoming')}
-              className={`quack-chip px-4 py-2 rounded-full text-xs cursor-pointer whitespace-nowrap flex items-center gap-1.5 border ${
+              className={`relative z-10 px-4 py-2 rounded-full text-xs cursor-pointer whitespace-nowrap flex items-center gap-1.5 border border-transparent transition-colors duration-150 ${
                 shortlistTab === 'incoming'
-                  ? 'bg-[#ffd84d] border-[#e5be35] text-[#1c1b1b] font-bold shadow-2xs'
-                  : 'bg-white text-[#746e65] hover:bg-[#f6f3eb] border-[#e9e5dd] font-medium'
+                  ? 'text-[#1c1b1b] font-bold'
+                  : 'text-[#746e65] hover:text-[#1c1b1b] hover:bg-[#f6f3eb] font-medium'
               }`}
             >
               <span>Interested in You</span>
@@ -297,13 +309,14 @@ export const MatchesAndChatView: React.FC<MatchesAndChatViewProps> = React.memo(
             <button
               type="button"
               role="tab"
+              data-glide-key="interested"
               aria-selected={shortlistTab === 'interested'}
               data-testid="shortlist-tab-interested"
               onClick={() => setShortlistTab('interested')}
-              className={`quack-chip px-4 py-2 rounded-full text-xs cursor-pointer whitespace-nowrap flex items-center gap-1.5 border ${
+              className={`relative z-10 px-4 py-2 rounded-full text-xs cursor-pointer whitespace-nowrap flex items-center gap-1.5 border border-transparent transition-colors duration-150 ${
                 shortlistTab === 'interested'
-                  ? 'bg-[#ffd84d] border-[#e5be35] text-[#1c1b1b] font-bold shadow-2xs'
-                  : 'bg-white text-[#746e65] hover:bg-[#f6f3eb] border-[#e9e5dd] font-medium'
+                  ? 'text-[#1c1b1b] font-bold'
+                  : 'text-[#746e65] hover:text-[#1c1b1b] hover:bg-[#f6f3eb] font-medium'
               }`}
             >
               <span>Interested</span>
@@ -469,12 +482,19 @@ export const MatchesAndChatView: React.FC<MatchesAndChatViewProps> = React.memo(
                             <button
                               type="button"
                               data-testid={`match-back-${item.uid}`}
+                              onMouseEnter={() => setHoveredLikeUid(item.uid)}
+                              onMouseLeave={() => setHoveredLikeUid(null)}
                               onClick={() =>
                                 void onSwipeBack(item.uid, item.hackathonId)
                               }
-                              className="px-3.5 py-1.5 rounded-lg bg-[#ffd84d] hover:bg-[#ffe06b] border border-[#e5be35] text-[#1c1b1b] font-bold text-xs shadow-2xs inline-flex items-center gap-1 cursor-pointer transition-colors duration-150 shrink-0"
+                              className="px-3.5 py-1.5 rounded-lg bg-[#ffd84d] hover:bg-[#ffe06b] border border-[#e5be35] text-[#1c1b1b] font-bold text-xs shadow-2xs inline-flex items-center gap-1.5 cursor-pointer transition-colors duration-150 shrink-0"
                             >
-                              <Heart className="w-3.5 h-3.5 fill-current" />
+                              <LiquidHeart
+                                filled={hoveredLikeUid === item.uid}
+                                size={15}
+                                fillColor="#e11d48"
+                                strokeColor="#1c1b1b"
+                              />
                               <span>Match Back</span>
                             </button>
                           ) : null}

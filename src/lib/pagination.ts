@@ -130,6 +130,54 @@ export function filterUpcomingStudentHackathons(
 }
 
 /**
+ * Returns true when a verified team-based hackathon has already ended
+ * so it can be displayed in the read-only Past Hackathons archive.
+ * Excludes drafts, archived entries, non-team events, and upcoming events.
+ */
+export function isPastStudentCatalogHackathon(
+  hackathon: Hackathon,
+  todayIstYmd: string = getTodayDateStringIST()
+): boolean {
+  if (!isEligibleTeamHackathonCatalogEvent(hackathon)) {
+    return false;
+  }
+
+  if (hackathon.status === 'draft' || hackathon.status === 'archived') {
+    return false;
+  }
+
+  if (hackathon.status === 'completed') {
+    return true;
+  }
+
+  const { endYmd } = getEventDateBoundsIST(hackathon);
+  return Boolean(endYmd && endYmd < todayIstYmd);
+}
+
+/**
+ * Filters and deterministically sorts past student-facing hackathons
+ * (most recently ended first, then alphabetically by name, then by id).
+ */
+export function filterPastStudentHackathons(
+  hackathons: readonly Hackathon[],
+  referenceDate: Date = new Date()
+): Hackathon[] {
+  const todayIst = getTodayDateStringIST(referenceDate);
+  return hackathons
+    .filter((h) => isPastStudentCatalogHackathon(h, todayIst))
+    .sort((a, b) => {
+      const boundsA = getEventDateBoundsIST(a);
+      const boundsB = getEventDateBoundsIST(b);
+      const endA = boundsA.endYmd ?? boundsA.startYmd ?? '0000-00-00';
+      const endB = boundsB.endYmd ?? boundsB.startYmd ?? '0000-00-00';
+      if (endA !== endB) return endB.localeCompare(endA);
+      const nameCmp = (a.name || '').localeCompare(b.name || '');
+      if (nameCmp !== 0) return nameCmp;
+      return a.id.localeCompare(b.id);
+    });
+}
+
+/**
  * Distinguishes upcoming events whose registration has not opened yet from
  * open registrations and closed/ended events for the expanded Hackathon detail view.
  */

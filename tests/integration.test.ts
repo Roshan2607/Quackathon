@@ -881,9 +881,9 @@ test('21. Multi-user PostgreSQL persistence: PESU session restoration, profile u
       matchable: true,
       themes: ['Systems & Cloud'],
       description: '24-hour systems hackathon.',
-      startAt: '2026-12-20',
-      endAt: '2026-12-21',
-      registrationDeadline: '2026-12-18',
+      startAt: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10),
+      endAt: new Date(Date.now() + 8 * 86_400_000).toISOString().slice(0, 10),
+      registrationDeadline: new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10),
       timezone: 'Asia/Kolkata',
       venue: { campus: 'RR Campus', name: 'MRD Auditorium' },
       format: 'onsite',
@@ -6592,6 +6592,7 @@ test('46. Hackathons conventional numbered pagination edge cases (0, 5, 10, 11, 
 
 test('47. Upcoming-only hackathon catalog filtering, not-yet-open distinction, and ended-event matching block', async () => {
   const {
+    filterPastStudentHackathons,
     filterUpcomingStudentHackathons,
     describeHackathonRegistrationDetail,
   } = await import('../src/lib/pagination.ts');
@@ -6699,6 +6700,22 @@ test('47. Upcoming-only hackathon catalog filtering, not-yet-open distinction, a
   assert.deepEqual(
     filtered.map((h) => h.id),
     ['hack_upcoming_open', 'hack_upcoming_soon']
+  );
+
+  // Past archive returns only ended verified team hackathons (excludes upcoming and workshops)
+  const pastFiltered = filterPastStudentHackathons(
+    [
+      endedHackathon,
+      upcomingNotYetOpen,
+      upcomingOpen,
+      expiredRegistrationHackathon,
+      upcomingWorkshop,
+    ],
+    refDate
+  );
+  assert.deepEqual(
+    pastFiltered.map((h) => h.id),
+    ['hack_ended']
   );
 
   // Registration state distinguishes not_yet_open from closed and ended
@@ -6891,21 +6908,20 @@ test('48. Development-only testing sandbox: synthetic student swiping, reset pas
   }
 });
 
-test('49. Deterministic student avatars, mini duck logo branding, and Profile/Matches/Hackathons UI simplification regressions', async () => {
+test('49. Neutral initials avatar, logos removed, and Profile/Matches/Hackathons UI simplification regressions', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
-  const { getAnimalVariantForStudent } = await import('../src/components/StudentAvatar.tsx');
-
-  // Deterministic avatar seeded by uid regardless of display name edits, never 'panda'
-  for (let i = 0; i < 40; i++) {
-    const uid = `usr_pesu_student_${i}`;
-    const v1 = getAnimalVariantForStudent(uid, 'Alice');
-    const v2 = getAnimalVariantForStudent(uid, 'Completely Different Name');
-    assert.equal(v1, v2, 'Avatar must remain identical for the same uid');
-    assert.notEqual(v1, 'panda', 'Monochrome panda avatar must not be used');
-  }
-
   const readSrc = (rel: string) => fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+
+  // Bear and all animal SVG artwork removed from StudentAvatar
+  const avatarSrc = readSrc('src/components/StudentAvatar.tsx');
+  for (const forbidden of ['<svg', 'bear', 'duck', 'panda', 'fox', 'owl', 'penguin', 'rabbit', 'otter']) {
+    assert.equal(
+      avatarSrc.includes(forbidden),
+      false,
+      `StudentAvatar.tsx must not contain removed animal/SVG token: ${forbidden}`
+    );
+  }
 
   // Profile page removed clutter assertions
   const profileSrc = readSrc('src/components/OnboardingAndProfileModal.tsx');
@@ -6948,21 +6964,41 @@ test('49. Deterministic student avatars, mini duck logo branding, and Profile/Ma
 
   // Hackathons page removed redundant time filters and secondary Academy toggle
   const hackathonsSrc = readSrc('src/components/HackathonsView.tsx');
-  for (const forbidden of ['This Week', 'This Month', 'PESU Academy']) {
+  for (const forbidden of ['This Week', 'This Month', 'PESU Academy', 'mini_7f313967.png']) {
     assert.equal(
       hackathonsSrc.includes(forbidden),
       false,
-      `HackathonsView.tsx must not contain removed filter/tab: ${forbidden}`
+      `HackathonsView.tsx must not contain removed filter/tab/logo: ${forbidden}`
+    );
+  }
+  assert.equal(hackathonsSrc.includes('Past Hackathons'), true);
+  assert.equal(hackathonsSrc.includes('past-hackathons-section'), true);
+
+  // Duck logo removed across Login, App, QuickOnboarding, Discover, and index.html
+  for (const rel of [
+    'index.html',
+    'src/components/LoginPage.tsx',
+    'src/components/QuickOnboardingView.tsx',
+    'src/components/DiscoverView.tsx',
+    'src/App.tsx',
+  ]) {
+    const content = readSrc(rel);
+    assert.equal(
+      content.includes('mini_7f313967.png'),
+      false,
+      `${rel} must not contain removed duck logo`
+    );
+    assert.equal(
+      content.includes('QUACKATHON_MINI_LOGO_SRC'),
+      false,
+      `${rel} must not reference removed QUACKATHON_MINI_LOGO_SRC`
     );
   }
 
-  // Consistent uploaded mini duck logo used across key views (no animate-ping dot on login)
   const loginSrc = readSrc('src/components/LoginPage.tsx');
-  assert.equal(loginSrc.includes('/assets/aistudio/mini_7f313967.png'), true);
   assert.equal(loginSrc.includes('animate-ping'), false);
 
   const appSrc = readSrc('src/App.tsx');
-  assert.equal(appSrc.includes('QUACKATHON_MINI_LOGO_SRC'), true);
   assert.equal(appSrc.includes('<StudentAvatar'), true);
 });
 

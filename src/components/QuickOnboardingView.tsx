@@ -3,7 +3,6 @@ import { ArrowRight, Check, Loader2, Plus, Sparkles, X } from 'lucide-react';
 import { Profile, User } from '../types/domain';
 import { normalizeHumanDisplayName } from '../lib/displayName';
 import { StudentAvatar } from './StudentAvatar';
-import { QUACKATHON_MINI_LOGO_SRC } from './LoginPage';
 
 export const QUICK_INTEREST_OPTIONS = [
   'AI/ML',
@@ -165,14 +164,7 @@ export const QuickOnboardingView: React.FC<QuickOnboardingViewProps> = ({
         <div className="bg-white border border-[#e9e5dd] rounded-2xl shadow-xs p-6 sm:p-8">
           <div className="flex items-start justify-between gap-4 pb-6 border-b border-[#f1ede6]">
             <div>
-              <div className="flex items-center gap-2 mb-2.5">
-                <span className="w-8 h-8 rounded-lg bg-[#fff3c9] border border-[#f0d98c] flex items-center justify-center p-1">
-                  <img
-                    src={QUACKATHON_MINI_LOGO_SRC}
-                    alt="Quackathon"
-                    className="w-full h-full object-contain"
-                  />
-                </span>
+              <div className="mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#725c00]">
                   Quick Setup
                 </span>

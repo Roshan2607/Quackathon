@@ -26,6 +26,11 @@ import {
 import { fetchLiveGitHubRepositoriesDeterministically } from '../services/adapters';
 import { Modal } from './Modal';
 import { StudentAvatar } from './StudentAvatar';
+import {
+  HoldToConfirmButton,
+  ProgressButtonStatus,
+  ProgressSubmitButton,
+} from './MotionPrimitives';
 
 interface OnboardingAndProfileModalProps {
   currentUser: User;
@@ -265,7 +270,11 @@ export const OnboardingAndProfileModal: React.FC<
     setNewLinkUrl('');
   };
 
-  const handleSave = () => {
+  const [saveStatus, setSaveStatus] = useState<ProgressButtonStatus>('idle');
+
+  const handleSave = async () => {
+    if (saveStatus === 'loading') return;
+    setSaveStatus('loading');
     // Preserve existing stored fields & privacy protections untouched
     const updatedProfile: Profile = {
       ...profile,
@@ -289,7 +298,13 @@ export const OnboardingAndProfileModal: React.FC<
       onboardingCompleted: true,
     };
 
-    onSaveProfile(updatedProfile, updatedPrivacy);
+    try {
+      await Promise.resolve(onSaveProfile(updatedProfile, updatedPrivacy));
+      setSaveStatus('success');
+      window.setTimeout(() => setSaveStatus('idle'), 1400);
+    } catch {
+      setSaveStatus('idle');
+    }
   };
 
   const readOnlyDisplayName = currentUser.displayName.replace(
@@ -308,7 +323,7 @@ export const OnboardingAndProfileModal: React.FC<
       )}
 
       {/* Core Profile Card */}
-      <div className="bg-white border border-[#e9e5dd] rounded-2xl p-6 space-y-6">
+      <div className="bg-white border border-[#e9e5dd] rounded-2xl p-4 sm:p-6 lg:p-7 space-y-6">
         {/* Simplified Profile Header: Display Name + Consistent Avatar + Subtle Verified Indicator */}
         <div className="flex items-center gap-4 pb-5 border-b border-[#f1ede6]">
           <StudentAvatar
@@ -646,18 +661,18 @@ export const OnboardingAndProfileModal: React.FC<
                           </p>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
+                      <HoldToConfirmButton
+                        variant="icon"
+                        holdDurationMs={650}
+                        ariaLabel={`Remove ${proj.title}`}
+                        title="Hold to remove project"
+                        icon={<Trash2 className="w-3.5 h-3.5" />}
+                        onConfirm={() =>
                           setFeaturedProjects((prev) =>
                             prev.filter((p) => p.id !== proj.id)
                           )
                         }
-                        aria-label={`Remove ${proj.title}`}
-                        className="text-[#746e65] hover:text-rose-600 p-1 cursor-pointer transition-colors duration-150"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      />
                     </div>
                   ))}
                 </div>
@@ -721,18 +736,18 @@ export const OnboardingAndProfileModal: React.FC<
                       >
                         {link.label}
                       </a>
-                      <button
-                        type="button"
-                        onClick={() =>
+                      <HoldToConfirmButton
+                        variant="icon"
+                        holdDurationMs={650}
+                        ariaLabel={`Remove ${link.label}`}
+                        title="Hold to remove link"
+                        icon={<X className="w-3.5 h-3.5" />}
+                        onConfirm={() =>
                           setPortfolioLinks((prev) =>
                             prev.filter((_, i) => i !== idx)
                           )
                         }
-                        aria-label={`Remove ${link.label}`}
-                        className="text-[#746e65] hover:text-rose-600 cursor-pointer transition-colors duration-150"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
+                      />
                     </div>
                   ))}
                 </div>
@@ -777,20 +792,23 @@ export const OnboardingAndProfileModal: React.FC<
             Cancel
           </button>
         )}
-        <button
-          type="button"
-          onClick={handleSave}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#ffd84d] hover:bg-[#ffe06b] active:scale-[0.98] border border-[#e5be35] text-[#1c1b1b] text-sm font-bold px-6 py-2.5 shadow-xs transition-all duration-150 cursor-pointer"
-        >
-          <Check className="w-4 h-4 text-[#1c1b1b]" />
-          <span>Save Changes</span>
-        </button>
+        <ProgressSubmitButton
+          status={saveStatus}
+          onClick={() => void handleSave()}
+          idleLabel={
+            <>
+              <Check className="w-4 h-4 text-[#1c1b1b]" />
+              <span>Save Changes</span>
+            </>
+          }
+          successLabel="Saved"
+        />
       </div>
     </div>
   );
 
   if (isInline) {
-    return <div className="max-w-3xl mx-auto">{formContent}</div>;
+    return <div className="w-full max-w-4xl mx-auto">{formContent}</div>;
   }
 
   return (

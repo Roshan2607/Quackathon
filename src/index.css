@@ -35,7 +35,7 @@
 }
 
 :root {
-  --quack-sidebar-width: 256px;
+  --quack-sidebar-width: 248px;
   --quack-canvas: #faf8f2;
   --quack-paper: #ffffff;
   --quack-ink: #24211c;
@@ -44,8 +44,8 @@
   --quack-yellow: #ffd84d;
   --quack-yellow-soft: #fff3c9;
   --quack-hover: #f6f3eb;
-  --quack-content-max: 1080px;
-  --quack-gutter: 36px;
+  --quack-content-max: 1120px;
+  --quack-gutter: clamp(16px, 3vw, 40px);
   color-scheme: light;
 }
 
@@ -97,27 +97,20 @@
 .quack-brand {
   display: flex;
   align-items: center;
-  gap: 11px;
   min-height: 36px;
-  padding: 0 6px;
+  padding: 0 12px;
   color: var(--quack-ink) !important;
   text-decoration: none !important;
   white-space: nowrap;
 }
 
-.quack-brand-mark {
-  flex: 0 0 34px;
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  background: var(--quack-yellow);
-}
-
-.quack-brand-mark svg {
-  width: 26px;
-  height: 26px;
+.quack-brand-short {
+  display: none;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  line-height: 1;
+  text-transform: lowercase;
 }
 
 .quack-brand-name {
@@ -179,7 +172,7 @@
 
 .quack-nav-link.is-active,
 .quack-nav-link[aria-current="page"] {
-  background: var(--quack-yellow-soft) !important;
+  background: transparent !important;
   color: #272015 !important;
   font-weight: 700 !important;
 }
@@ -257,6 +250,24 @@
   margin-right: 2px;
 }
 
+.quack-account-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+}
+
+.quack-nav-badge {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: #f1ede6;
+  color: #4d4634;
+}
+
 .quack-page-shell {
   display: block !important;
   width: calc(100% - var(--quack-sidebar-width)) !important;
@@ -272,26 +283,43 @@ main.quack-page-main {
   max-width: var(--quack-content-max) !important;
   min-width: 0 !important;
   margin: 0 auto !important;
-  padding: 28px var(--quack-gutter) 40px !important;
+  padding: clamp(20px, 3vw, 36px) var(--quack-gutter) 48px !important;
   background: transparent !important;
   min-height: 100dvh;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1024px) {
   :root {
-    --quack-sidebar-width: 216px;
-    --quack-gutter: 24px;
+    --quack-sidebar-width: 224px;
+  }
+  .quack-sidebar {
+    padding: 20px 14px 16px !important;
   }
 }
 
 @media (max-width: 650px) {
   :root {
-    --quack-sidebar-width: 72px;
+    --quack-sidebar-width: 68px;
     --quack-gutter: 16px;
   }
   .quack-sidebar {
     padding: 16px 8px 14px !important;
     align-items: center !important;
+    overflow: visible !important;
+  }
+  .quack-sidebar-top {
+    align-items: center;
+    gap: 20px;
+  }
+  .quack-brand {
+    padding: 0;
+    justify-content: center;
+    width: 44px;
+    height: 36px;
+    border-radius: 10px;
+  }
+  .quack-brand-short {
+    display: inline-block;
   }
   .quack-brand-name,
   .quack-nav-label,
@@ -300,17 +328,50 @@ main.quack-page-main {
     display: none !important;
   }
   .quack-nav-link {
-    width: 52px;
+    position: relative;
+    width: 46px;
     min-height: 44px !important;
     justify-content: center !important;
     padding: 10px !important;
     border-radius: 10px !important;
   }
+  .quack-nav-badge {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    margin-left: 0;
+    padding: 0 4px;
+    min-width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    line-height: 1;
+    background: var(--quack-yellow);
+    color: var(--quack-ink);
+  }
+  .quack-sidebar-footer {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+  }
   .quack-account-chip {
-    width: 52px;
-    min-height: 48px;
+    width: 46px;
+    min-height: 46px;
     padding: 6px;
     justify-content: center;
+  }
+  .quack-account-menu {
+    position: fixed;
+    left: calc(var(--quack-sidebar-width) + 10px);
+    right: auto;
+    bottom: 14px;
+    width: 210px;
+    max-width: calc(100vw - var(--quack-sidebar-width) - 24px);
+  }
+  main.quack-page-main {
+    padding: 20px 16px 36px !important;
   }
 }
 

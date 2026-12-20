@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { MotionConfig } from 'motion/react';
 import {
   Bell,
   Calendar,
@@ -61,9 +62,14 @@ import { TeamsAndRequestsView } from './components/TeamsAndRequestsView';
 import { OnboardingAndProfileModal } from './components/OnboardingAndProfileModal';
 import { AdminReviewQueueView } from './components/AdminReviewQueueView';
 import { IntegrationTestingView } from './components/IntegrationTestingView';
-import { LoginPage, QUACKATHON_MINI_LOGO_SRC } from './components/LoginPage';
+import { LoginPage } from './components/LoginPage';
 import { QuickOnboardingView } from './components/QuickOnboardingView';
 import { StudentAvatar } from './components/StudentAvatar';
+import {
+  GlideTabPill,
+  OriginAwareMenu,
+  computeMenuOrigin,
+} from './components/MotionPrimitives';
 import {
   createDevTestingFixtures,
   DEV_TEST_HACKATHON_ID,
@@ -181,6 +187,10 @@ export function App() {
   const [discoveryMode, setDiscoveryMode] = useState<DiscoveryMode>('people');
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showAccountMenu, setShowAccountMenu] = useState(false);
+  const [accountMenuOrigin, setAccountMenuOrigin] = useState<{
+    x: string;
+    y: string;
+  }>({ x: '20%', y: '100%' });
   const [isSigningIn, setIsSigningIn] = useState(false);
 
   // Real Domain State (Zero Synthetic Seed Data)
@@ -239,11 +249,18 @@ export function App() {
     }
   }, []);
   const accountMenuRef = useRef<HTMLDivElement>(null);
+  const accountTriggerRef = useRef<HTMLButtonElement>(null);
+  const sideNavRef = useRef<HTMLElement>(null);
   const pesuPopupRef = useRef<Window | null>(null);
   const pesuPopupPollRef = useRef<number | null>(null);
   const activeOAuthStateRef = useRef<string | null>(null);
   const handledOAuthStatesRef = useRef<Set<string>>(new Set());
   const fullBootstrapLoadedRef = useRef<boolean>(false);
+  const bootstrapInFlightRef = useRef<{
+    scope: 'initial' | 'full';
+    promise: Promise<void>;
+  } | null>(null);
+  const viewerUidRef = useRef<string | null>(null);
   const appBootTimeRef = useRef<number>(
     typeof performance !== 'undefined' ? performance.now() : 0
   );
@@ -305,79 +322,98 @@ export function App() {
     }
   }, []);
 
+  useEffect(() => {
+    viewerUidRef.current = authenticatedUser?.uid ?? null;
+  }, [authenticatedUser?.uid]);
+
   const refreshBootstrap = useCallback(
     async (scope: 'initial' | 'full' = 'full') => {
-      const startMs =
-        typeof performance !== 'undefined' ? performance.now() : 0;
-      const endpoint =
-        scope === 'initial' ? '/api/bootstrap?scope=initial' : '/api/bootstrap';
-      const res = await apiFetch<BootstrapPayload>(endpoint);
-      if (res.ok && res.data?.ok) {
-        setUsers(res.data.users ?? []);
-        const rawProfiles = res.data.profiles;
-        if (Array.isArray(rawProfiles)) {
-          const map: Record<string, Profile> = {};
-          for (const p of rawProfiles) {
-            map[p.uid] = p;
+      const inflight = bootstrapInFlightRef.current;
+      if (inflight && (inflight.scope === scope || inflight.scope === 'full')) {
+        return inflight.promise;
+      }
+
+      const run = (async () => {
+        const startMs =
+          typeof performance !== 'undefined' ? performance.now() : 0;
+        const endpoint =
+          scope === 'initial' ? '/api/bootstrap?scope=initial' : '/api/bootstrap';
+        const res = await apiFetch<BootstrapPayload>(endpoint);
+        if (res.ok && res.data?.ok) {
+          setUsers(res.data.users ?? []);
+          const rawProfiles = res.data.profiles;
+          if (Array.isArray(rawProfiles)) {
+            const map: Record<string, Profile> = {};
+            for (const p of rawProfiles) {
+              map[p.uid] = p;
+            }
+            setProfiles(map);
+          } else {
+            setProfiles(rawProfiles ?? {});
           }
-          setProfiles(map);
-        } else {
-          setProfiles(rawProfiles ?? {});
-        }
-        setHackathons(res.data.hackathons ?? []);
-        setParticipations(res.data.participations ?? []);
-        setTeams(res.data.teams ?? []);
-        setMemberships(res.data.memberships ?? []);
-        setInterests(res.data.interests ?? []);
+          setHackathons(res.data.hackathons ?? []);
+          setParticipations(res.data.participations ?? []);
+          setTeams(res.data.teams ?? []);
+          setMemberships(res.data.memberships ?? []);
+          setInterests(res.data.interests ?? []);
 
-        if (scope === 'full') {
-          fullBootstrapLoadedRef.current = true;
-          setEventCandidates(res.data.eventCandidates ?? []);
-          setJoinRequests(res.data.joinRequests ?? []);
-          setTeamProposals(res.data.teamProposals ?? []);
-          setTeamRegistrations(res.data.teamRegistrations ?? []);
-          setConversations(res.data.conversations ?? []);
-          setMessages(res.data.messages ?? []);
-        }
-
-        if (Array.isArray(res.data.blocks)) {
-          setBlocks(
-            res.data.blocks.map((targetUid) => ({
-              id: `block_${targetUid}`,
-              blockerUid: authenticatedUser?.uid ?? 'self',
-              blockedUid: targetUid,
-              createdAt: new Date().toISOString(),
-            }))
-          );
-        }
-        setSelectedHackathonId((prev) => {
-          if (prev && res.data!.hackathons.some((h) => h.id === prev)) {
-            return prev;
+          if (scope === 'full') {
+            fullBootstrapLoadedRef.current = true;
+            setEventCandidates(res.data.eventCandidates ?? []);
+            setJoinRequests(res.data.joinRequests ?? []);
+            setTeamProposals(res.data.teamProposals ?? []);
+            setTeamRegistrations(res.data.teamRegistrations ?? []);
+            setConversations(res.data.conversations ?? []);
+            setMessages(res.data.messages ?? []);
           }
-          const firstEligible = res.data!.hackathons.find((h) =>
-            isHackathonEligibleForMatching(h)
-          );
-          return firstEligible?.id ?? res.data!.hackathons[0]?.id ?? '';
-        });
 
-        if (typeof performance !== 'undefined') {
-          const elapsed = performance.now() - startMs;
-          logClientAuthTiming(`bootstrap_${scope}`, elapsed, {
-            hackathons: (res.data.hackathons ?? []).length,
-            users: (res.data.users ?? []).length,
-          });
-          if (!loggedTtiRef.current) {
-            loggedTtiRef.current = true;
-            logClientAuthTiming(
-              'time_to_interactive',
-              performance.now() - appBootTimeRef.current,
-              { scope }
+          if (Array.isArray(res.data.blocks)) {
+            const selfUid = viewerUidRef.current ?? 'self';
+            setBlocks(
+              res.data.blocks.map((targetUid) => ({
+                id: `block_${targetUid}`,
+                blockerUid: selfUid,
+                blockedUid: targetUid,
+                createdAt: new Date().toISOString(),
+              }))
             );
           }
+          setSelectedHackathonId((prev) => {
+            if (prev && res.data!.hackathons.some((h) => h.id === prev)) {
+              return prev;
+            }
+            const firstEligible = res.data!.hackathons.find((h) =>
+              isHackathonEligibleForMatching(h)
+            );
+            return firstEligible?.id ?? res.data!.hackathons[0]?.id ?? '';
+          });
+
+          if (typeof performance !== 'undefined') {
+            const elapsed = performance.now() - startMs;
+            logClientAuthTiming(`bootstrap_${scope}`, elapsed, {
+              hackathons: (res.data.hackathons ?? []).length,
+              users: (res.data.users ?? []).length,
+            });
+            if (!loggedTtiRef.current) {
+              loggedTtiRef.current = true;
+              logClientAuthTiming(
+                'time_to_interactive',
+                performance.now() - appBootTimeRef.current,
+                { scope }
+              );
+            }
+          }
         }
-      }
+      })().finally(() => {
+        if (bootstrapInFlightRef.current?.promise === run) {
+          bootstrapInFlightRef.current = null;
+        }
+      });
+
+      bootstrapInFlightRef.current = { scope, promise: run };
+      return run;
     },
-    [authenticatedUser?.uid]
+    []
   );
 
   const restoreAuthSession = useCallback(async (): Promise<User | null> => {
@@ -420,9 +456,33 @@ export function App() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const oauthQuery = params.get('pesu_oauth');
+    const queryState = params.get('state') || '';
+    const queryMessage = params.get('message') || '';
     const shouldAutoRedirect = params.get('start_pesu_oauth') === 'redirect';
     const wantAnnouncementsScope = params.get('pesu_scope') === 'announcements';
-    if (shouldAutoRedirect) {
+
+    if (oauthQuery === 'complete' || oauthQuery === 'error') {
+      const cleanUrl = window.location.pathname + window.location.hash;
+      window.history.replaceState(null, '', cleanUrl);
+      if (queryState) {
+        handledOAuthStatesRef.current.add(queryState);
+      }
+      setIsSigningIn(false);
+
+      if (oauthQuery === 'error') {
+        activeOAuthStateRef.current = null;
+        try {
+          sessionStorage.removeItem('quackathon_oauth_state');
+        } catch {
+          // ignore storage errors
+        }
+        setAuthError(
+          queryMessage ||
+            'PESU sign-in did not complete. Click Continue with PESU to start a fresh sign-in.'
+        );
+      }
+    } else if (shouldAutoRedirect) {
       params.delete('start_pesu_oauth');
       params.delete('pesu_scope');
       const remaining = params.toString();
@@ -433,6 +493,7 @@ export function App() {
       window.history.replaceState(null, '', cleanUrl);
     }
 
+    // Single session restoration call on mount (even after ?pesu_oauth=complete)
     void restoreAuthSession().then(async (restoredUser) => {
       if (restoredUser) {
         restoreSavedDeepLink();
@@ -440,6 +501,10 @@ export function App() {
           activeTab === 'matches' ||
           activeTab === 'my_team' ||
           activeTab === 'admin';
+        if (oauthQuery === 'complete') {
+          fullBootstrapLoadedRef.current = false;
+          showToast(`Signed in as ${restoredUser.displayName}.`);
+        }
         void refreshBootstrap(needsFullImmediately ? 'full' : 'initial');
       }
 
@@ -482,44 +547,8 @@ export function App() {
     }
   }, [activeTab, authStatus, refreshBootstrap]);
 
-  // Listen for PESU OAuth2 Popup Callback, Same-Origin BroadcastChannel, or Redirect Return
+  // Listen for PESU OAuth2 Popup Callback & Same-Origin BroadcastChannel
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const oauthQuery = params.get('pesu_oauth');
-    const queryState = params.get('state') || '';
-    const queryMessage = params.get('message') || '';
-
-    if (oauthQuery === 'complete' || oauthQuery === 'error') {
-      const cleanUrl = window.location.pathname + window.location.hash;
-      window.history.replaceState(null, '', cleanUrl);
-      if (queryState) {
-        handledOAuthStatesRef.current.add(queryState);
-      }
-      setIsSigningIn(false);
-      if (oauthQuery === 'complete') {
-        setAuthStatus('checking');
-        void restoreAuthSession().then((restoredUser) => {
-          if (restoredUser) {
-            restoreSavedDeepLink();
-            fullBootstrapLoadedRef.current = false;
-            void refreshBootstrap('initial');
-            showToast(`Signed in as ${restoredUser.displayName}.`);
-          }
-        });
-      } else {
-        activeOAuthStateRef.current = null;
-        try {
-          sessionStorage.removeItem('quackathon_oauth_state');
-        } catch {
-          // ignore storage errors
-        }
-        setAuthError(
-          queryMessage ||
-            'PESU sign-in did not complete. Click Continue with PESU to start a fresh sign-in.'
-        );
-      }
-    }
-
     const processOAuthResult = (data: Record<string, unknown>) => {
       if (!data || data.type !== 'PESU_OAUTH_RESULT') return;
 
@@ -2076,18 +2105,9 @@ export function App() {
   if (authStatus === 'checking') {
     return (
       <div className="min-h-screen bg-[#faf8f2] text-[#1c1b1b] flex flex-col items-center justify-center px-4">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-[#fff3c9] border border-[#f0d98c] flex items-center justify-center p-2 shadow-2xs">
-            <img
-              src={QUACKATHON_MINI_LOGO_SRC}
-              alt="Quackathon"
-              className="w-full h-full object-contain"
-            />
-          </div>
-          <div className="inline-flex items-center gap-2 text-sm font-medium text-[#746e65]">
-            <Loader2 className="w-4 h-4 animate-spin text-[#725c00]" />
-            <span>Loading Quackathon...</span>
-          </div>
+        <div className="inline-flex items-center gap-2.5 text-sm font-medium text-[#746e65]">
+          <Loader2 className="w-4 h-4 animate-spin text-[#725c00]" />
+          <span>Loading quackathon...</span>
         </div>
       </div>
     );
@@ -2152,6 +2172,7 @@ export function App() {
   ];
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen bg-[#faf8f2] text-[#1c1b1b] flex antialiased">
       {/* 256px Canary Minimal Unified Sidebar */}
       <aside className="quack-sidebar" aria-label="Primary navigation">
@@ -2162,30 +2183,35 @@ export function App() {
             className="quack-brand cursor-pointer border-0 bg-transparent"
             aria-label="Quackathon home"
           >
-            <span className="quack-brand-mark border border-[#f0d98c] bg-[#fff3c9] p-1">
-              <img
-                src={QUACKATHON_MINI_LOGO_SRC}
-                alt="Quackathon"
-                className="w-full h-full object-contain"
-              />
-            </span>
+            <span className="quack-brand-short" aria-hidden="true">q</span>
             <span className="quack-brand-name">quackathon</span>
           </button>
 
-          <nav className="quack-side-nav" aria-label="Main pages">
+          <nav
+            ref={sideNavRef}
+            className="quack-side-nav relative"
+            aria-label="Main pages"
+          >
+            <GlideTabPill
+              containerRef={sideNavRef}
+              activeKey={activeTab}
+              orientation="vertical"
+              className="rounded-[10px] bg-[#fff3c9] border border-[#f2dc8c]/80 shadow-2xs"
+            />
             {navItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
+                data-glide-key={item.id}
                 onClick={() => navigateToTab(item.id)}
                 aria-current={activeTab === item.id ? 'page' : undefined}
                 title={item.label}
-                className={`quack-nav-link ${activeTab === item.id ? 'is-active' : ''}`}
+                className={`quack-nav-link relative z-10 ${activeTab === item.id ? 'is-active' : ''}`}
               >
                 {item.icon}
                 <span className="quack-nav-label">{item.label}</span>
                 {item.count !== undefined && (
-                  <span className="ml-auto text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#f1ede6] text-[#4d4634] tabular-nums">
+                  <span className="quack-nav-badge tabular-nums">
                     {item.count}
                   </span>
                 )}
@@ -2196,8 +2222,16 @@ export function App() {
 
         <div className="quack-sidebar-footer" ref={accountMenuRef}>
           <button
+            ref={accountTriggerRef}
             type="button"
-            onClick={() => setShowAccountMenu((prev) => !prev)}
+            onClick={(e) => {
+              if (!showAccountMenu) {
+                setAccountMenuOrigin(
+                  computeMenuOrigin(e, accountTriggerRef.current, 'left', 'bottom')
+                );
+              }
+              setShowAccountMenu((prev) => !prev);
+            }}
             aria-label={`Account menu for ${currentUser.displayName}`}
             aria-haspopup="menu"
             aria-expanded={showAccountMenu}
@@ -2220,11 +2254,12 @@ export function App() {
             />
           </button>
 
-          {showAccountMenu && (
-            <div
-              role="menu"
-              className="quack-dropdown-enter absolute bottom-16 left-0 right-0 rounded-xl bg-white border border-[#e9e5dd] shadow-xl p-2 z-50 text-xs"
-            >
+          <OriginAwareMenu
+            open={showAccountMenu}
+            origin={accountMenuOrigin}
+            role="menu"
+            className="quack-account-menu rounded-xl bg-white border border-[#e9e5dd] shadow-xl p-2 text-xs"
+          >
               {/* Current User Summary */}
               <div className="px-3 py-2 border-b border-[#f1ede6]">
                 <div className="font-bold text-sm text-[#1c1b1b] truncate">
@@ -2301,8 +2336,7 @@ export function App() {
                   </button>
                 </div>
               )}
-            </div>
-          )}
+          </OriginAwareMenu>
         </div>
       </aside>
 
@@ -2610,6 +2644,7 @@ export function App() {
         </Suspense>
       )}
     </div>
+    </MotionConfig>
   );
 }
 export default App;

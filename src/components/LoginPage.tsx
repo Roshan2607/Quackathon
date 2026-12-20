@@ -1,5 +1,6 @@
 import React from 'react';
 import { Loader2, ShieldCheck, ArrowRight, AlertCircle, GraduationCap } from 'lucide-react';
+import { MagneticButton } from './MotionPrimitives';
 
 interface LoginPageProps {
   onContinueWithPesu: () => void;
@@ -7,8 +8,6 @@ interface LoginPageProps {
   errorMessage?: string | null;
   onDismissError?: () => void;
 }
-
-export const QUACKATHON_MINI_LOGO_SRC = '/assets/aistudio/mini_7f313967.png';
 
 export const LoginPage: React.FC<LoginPageProps> = ({
   onContinueWithPesu,
@@ -20,15 +19,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     <div className="min-h-screen bg-[#faf8f2] text-[#1c1b1b] flex flex-col justify-between antialiased">
       <main className="flex-1 flex items-center justify-center px-4 py-12 sm:px-6">
         <div className="w-full max-w-[460px] flex flex-col items-center">
-          {/* Top Brand Logo */}
+          {/* Brand Title */}
           <div className="flex flex-col items-center text-center mb-7">
-            <div className="w-16 h-16 rounded-2xl bg-[#fff3c9] border border-[#f0d98c] flex items-center justify-center mb-3.5 shadow-xs p-2 transition-transform duration-150 hover:scale-[1.03]">
-              <img
-                src={QUACKATHON_MINI_LOGO_SRC}
-                alt="Quackathon"
-                className="w-full h-full object-contain"
-              />
-            </div>
             <h1 className="text-3xl font-bold text-[#1c1b1b] tracking-tight lowercase">
               quackathon
             </h1>
@@ -58,12 +50,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </div>
             )}
 
-            <button
+            <MagneticButton
               type="button"
               onClick={onContinueWithPesu}
               disabled={isSigningIn}
-              aria-label="Continue with PESU"
-              className="w-full group bg-[#ffd84d] hover:bg-[#ffe06b] active:scale-[0.99] border border-[#e5be35] transition-all duration-150 py-3.5 px-4 rounded-xl flex items-center justify-between shadow-xs disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+              ariaLabel="Continue with PESU"
+              strength={0.18}
+              className="w-full group bg-[#ffd84d] hover:bg-[#ffe06b] border border-[#e5be35] transition-colors duration-150 py-3.5 px-4 rounded-xl shadow-xs disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+              innerClassName="w-full justify-between"
             >
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-lg bg-white/90 flex items-center justify-center text-[#725c00] shadow-2xs">
@@ -83,7 +77,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 </div>
               </div>
               <ArrowRight className="w-4 h-4 text-[#1c1b1b] group-hover:translate-x-0.5 transition-transform duration-150" />
-            </button>
+            </MagneticButton>
 
             <p className="text-center text-xs text-[#746e65] mt-5">
               Your PESU credentials are entered only on the official OAuth provider.

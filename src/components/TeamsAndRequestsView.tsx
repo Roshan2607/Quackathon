@@ -33,6 +33,11 @@ import {
 } from '../types/domain';
 import { computeTeamCombinedCapabilities } from '../services/matchingEngine';
 import { StudentAvatar } from './StudentAvatar';
+import {
+  HoldToConfirmButton,
+  ProgressButtonStatus,
+  ProgressSubmitButton,
+} from './MotionPrimitives';
 
 interface TeamsAndRequestsViewProps {
   currentUser: User;
@@ -214,15 +219,27 @@ export const TeamsAndRequestsView: React.FC<TeamsAndRequestsViewProps> =
         setIsEditingTeam(true);
       };
 
+      const [teamEditSaveStatus, setTeamEditSaveStatus] =
+        useState<ProgressButtonStatus>('idle');
+
       const handleSaveTeamEdit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!selectedTeam || !onUpdateTeamDetails || !editName.trim()) return;
-        await onUpdateTeamDetails(selectedTeam.id, {
-          name: editName.trim(),
-          pitch: editPitch.trim() || selectedTeam.pitch,
-          projectIdea: editProjectIdea.trim() || null,
-        });
-        setIsEditingTeam(false);
+        setTeamEditSaveStatus('loading');
+        try {
+          await onUpdateTeamDetails(selectedTeam.id, {
+            name: editName.trim(),
+            pitch: editPitch.trim() || selectedTeam.pitch,
+            projectIdea: editProjectIdea.trim() || null,
+          });
+          setTeamEditSaveStatus('success');
+          window.setTimeout(() => {
+            setTeamEditSaveStatus('idle');
+            setIsEditingTeam(false);
+          }, 650);
+        } catch {
+          setTeamEditSaveStatus('idle');
+        }
       };
 
       const handleSendChat = async (e: React.FormEvent) => {
@@ -410,7 +427,7 @@ export const TeamsAndRequestsView: React.FC<TeamsAndRequestsViewProps> =
       }, [teamConversation, messages]);
 
       return (
-        <div className="space-y-6 max-w-5xl mx-auto">
+        <div className="space-y-6">
           {/* Top Bar: Canary Minimal My Team Header */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#e9e5dd]">
             <div className="space-y-1">
@@ -802,12 +819,12 @@ export const TeamsAndRequestsView: React.FC<TeamsAndRequestsViewProps> =
                     >
                       Cancel
                     </button>
-                    <button
+                    <ProgressSubmitButton
                       type="submit"
-                      className="px-4 py-2 rounded-xl bg-[#ffd84d] hover:bg-[#ffe07e] text-[#1a1a1a] font-bold cursor-pointer shadow-xs"
-                    >
-                      Save Changes
-                    </button>
+                      status={teamEditSaveStatus}
+                      idleLabel="Save Changes"
+                      successLabel="Saved"
+                    />
                   </div>
                 </form>
               )}
@@ -1208,16 +1225,16 @@ export const TeamsAndRequestsView: React.FC<TeamsAndRequestsViewProps> =
                           ? 'Roster locked because team is officially registered.'
                           : 'Need to switch teams? Leaving reopens your discovery feed.'}
                       </span>
-                      <button
-                        type="button"
-                        data-testid="leave-team-btn"
+                      <HoldToConfirmButton
+                        testId="leave-team-btn"
                         disabled={registrationRecord?.registrationStatus === 'registered'}
-                        onClick={() => void onLeaveTeam(selectedTeam.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-                      >
-                        <LogOut className="w-3.5 h-3.5" />
-                        <span>Leave Team</span>
-                      </button>
+                        holdDurationMs={850}
+                        icon={<LogOut className="w-3.5 h-3.5" />}
+                        label="Leave Team"
+                        holdingLabel="Hold to Leave..."
+                        onConfirm={() => onLeaveTeam(selectedTeam.id)}
+                        className="shrink-0"
+                      />
                     </div>
                   )}
                 </div>

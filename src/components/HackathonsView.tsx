@@ -27,6 +27,7 @@ import {
 } from '../lib/eventsAndAnnouncements';
 import {
   describeHackathonRegistrationDetail,
+  filterPastStudentHackathons,
   filterUpcomingStudentHackathons,
   paginateItems,
 } from '../lib/pagination';
@@ -34,7 +35,15 @@ import { isHackathonEligibleForMatching } from '../services/matchingEngine';
 import { apiFetch } from '../lib/apiClient';
 import { Modal } from './Modal';
 import { SelectMenu, SelectMenuOption } from './SelectMenu';
-import { QUACKATHON_MINI_LOGO_SRC } from './LoginPage';
+import {
+  ExpandableSearch,
+  GlideTabPill,
+  MagneticButton,
+  ProgressButtonStatus,
+  ProgressSubmitButton,
+  SkeletonHandoff,
+  SquashToggle,
+} from './MotionPrimitives';
 import {
   AlertTriangle,
   Calendar,
@@ -47,7 +56,6 @@ import {
   Loader2,
   MapPin,
   Plus,
-  Search,
   Upload,
   Users,
   XCircle,
@@ -91,8 +99,21 @@ export const HackathonsView: React.FC<HackathonsViewProps> = ({
   const [campusFilter, setCampusFilter] = useState<CampusType | 'ALL'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [pastCurrentPage, setPastCurrentPage] = useState(1);
   const [selectedDetailHackathon, setSelectedDetailHackathon] =
     useState<Hackathon | null>(null);
+  const [selectedPastHackathon, setSelectedPastHackathon] =
+    useState<Hackathon | null>(null);
+
+  // Lazy-loaded past hackathons archive (keeps initial sign-in payload small)
+  const [remotePastHackathons, setRemotePastHackathons] = useState<Hackathon[]>(
+    []
+  );
+  const [isLoadingPast, setIsLoadingPast] = useState(false);
+  const didLoadPastRef = useRef(false);
+  const submissionTabsRef = useRef<HTMLDivElement>(null);
+  const [extractBtnStatus, setExtractBtnStatus] =
+    useState<ProgressButtonStatus>('idle');
 
   // Public PESU Events (`events.pes.edu`) Auto-Sync on cold start
   const [isSyncingPesuPublic, setIsSyncingPesuPublic] = useState(false);
@@ -123,15 +144,62 @@ export const HackathonsView: React.FC<HackathonsViewProps> = ({
   );
 
   useEffect(() => {
+    if (didLoadPastRef.current || executionMode !== 'live') return;
+    didLoadPastRef.current = true;
+    let cancelled = false;
+    setIsLoadingPast(true);
+    apiFetch<{ ok: boolean; items?: Hackathon[]; hackathons?: Hackathon[] }>(
+      '/api/hackathons?time=PAST&limit=100'
+    )
+      .then((res) => {
+        if (cancelled || !res.ok) return;
+        const rows = Array.isArray(res.data?.items)
+          ? res.data.items
+          : Array.isArray(res.data?.hackathons)
+          ? res.data.hackathons
+          : [];
+        setRemotePastHackathons(
+          rows.map((h) => ({
+            ...h,
+            status: 'completed',
+            matchable: false,
+            findTeammatesEligible: false,
+            registrationUrl: null,
+          }))
+        );
+      })
+      .catch(() => {
+        // Silent fallback: keep any past hackathons already present in props
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingPast(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [executionMode]);
+
+  useEffect(() => {
     if (didAutoSyncPublicRef.current || executionMode !== 'live') return;
-    const hasPesuPublicEvents = hackathons.some(
-      (h) => resolveHackathonSourceCategory(h) === 'PES_PUBLIC'
-    );
+    if (isLoadingPast) return;
+    const hasPesuPublicEvents =
+      hackathons.some(
+        (h) => resolveHackathonSourceCategory(h) === 'PES_PUBLIC'
+      ) ||
+      remotePastHackathons.some(
+        (h) => resolveHackathonSourceCategory(h) === 'PES_PUBLIC'
+      );
     if (!hasPesuPublicEvents) {
       didAutoSyncPublicRef.current = true;
       void handleSyncPesuPublicEvents(false);
     }
-  }, [executionMode, hackathons, handleSyncPesuPublicEvents]);
+  }, [
+    executionMode,
+    hackathons,
+    remotePastHackathons,
+    isLoadingPast,
+    handleSyncPesuPublicEvents,
+  ]);
 
   // Suggest Event Modal State
   const [showSubmitModal, setShowSubmitModal] = useState(false);
@@ -198,13 +266,26 @@ export const HackathonsView: React.FC<HackathonsViewProps> = ({
     [hackathons]
   );
 
-  // Apply Search + Campus filter deterministically
-  const filteredHackathons = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return upcomingHackathons.filter((h) => {
+  // Merge any past hackathons already in props with lazily loaded remote archive
+  const pastHackathons = useMemo(() => {
+    const byId = new Map<string, Hackathon>();
+    for (const h of filterPastStudentHackathons(hackathons)) {
+      byId.set(h.id, h);
+    }
+    for (const h of remotePastHackathons) {
+      if (!byId.has(h.id)) {
+        byId.set(h.id, h);
+      }
+    }
+    return filterPastStudentHackathons(Array.from(byId.values()));
+  }, [hackathons, remotePastHackathons]);
+
+  const matchesSearchAndCampus = useCallback(
+    (h: Hackathon) => {
       if (campusFilter !== 'ALL' && h.venue?.campus !== campusFilter) {
         return false;
       }
+      const q = searchQuery.trim().toLowerCase();
       if (q) {
         const matchesName = h.name.toLowerCase().includes(q);
         const matchesOrg = (h.organizer ?? '').toLowerCase().includes(q);
@@ -217,17 +298,35 @@ export const HackathonsView: React.FC<HackathonsViewProps> = ({
         }
       }
       return true;
-    });
-  }, [upcomingHackathons, campusFilter, searchQuery]);
+    },
+    [campusFilter, searchQuery]
+  );
+
+  // Apply Search + Campus filter deterministically
+  const filteredHackathons = useMemo(
+    () => upcomingHackathons.filter(matchesSearchAndCampus),
+    [upcomingHackathons, matchesSearchAndCampus]
+  );
+
+  const filteredPastHackathons = useMemo(
+    () => pastHackathons.filter(matchesSearchAndCampus),
+    [pastHackathons, matchesSearchAndCampus]
+  );
 
   // Reset to Page 1 whenever search or filters change
   useEffect(() => {
     setCurrentPage(1);
+    setPastCurrentPage(1);
   }, [searchQuery, campusFilter]);
 
   const pagination = useMemo(
     () => paginateItems(filteredHackathons, currentPage, PAGE_SIZE),
     [filteredHackathons, currentPage]
+  );
+
+  const pastPagination = useMemo(
+    () => paginateItems(filteredPastHackathons, pastCurrentPage, PAGE_SIZE),
+    [filteredPastHackathons, pastCurrentPage]
   );
 
   // Keep currentPage clamped if catalog shrinks
@@ -236,6 +335,12 @@ export const HackathonsView: React.FC<HackathonsViewProps> = ({
       setCurrentPage(pagination.currentPage);
     }
   }, [pagination.currentPage, currentPage]);
+
+  useEffect(() => {
+    if (pastPagination.currentPage !== pastCurrentPage) {
+      setPastCurrentPage(pastPagination.currentPage);
+    }
+  }, [pastPagination.currentPage, pastCurrentPage]);
 
   const handleFetchUrlPreview = async () => {
     setUrlError(null);
@@ -549,28 +654,28 @@ export const HackathonsView: React.FC<HackathonsViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-baseline gap-3">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1c1b1b]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1c1b1b] leading-tight">
             Hackathons
           </h1>
-          <span className="text-xs font-medium text-[#746e65] tabular-nums">
+          <p className="text-xs font-medium text-[#746e65] mt-0.5 tabular-nums">
             {filteredHackathons.length}{' '}
             {filteredHackathons.length === 1 ? 'upcoming event' : 'upcoming events'}
-          </span>
+          </p>
         </div>
 
-        <button
+        <MagneticButton
           type="button"
           onClick={() => {
             setCandidateSourceOverride(null);
             setShowSubmitModal(true);
           }}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#ffd84d] hover:bg-[#ffe06b] active:scale-[0.98] border border-[#e5be35] text-[#1c1b1b] text-xs font-bold shadow-xs transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
+          className="px-4 py-2.5 rounded-xl bg-[#ffd84d] hover:bg-[#ffe06b] border border-[#e5be35] text-[#1c1b1b] text-xs font-bold shadow-xs transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>Suggest Hackathon</span>
-        </button>
+        </MagneticButton>
       </div>
 
       {submissionSuccessToast && (
@@ -583,40 +688,28 @@ export const HackathonsView: React.FC<HackathonsViewProps> = ({
       )}
 
       {/* Search & Campus Filter Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-        <div className="relative flex-1 min-w-0">
-          <Search className="w-4 h-4 text-[#746e65] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search upcoming hackathons..."
-            aria-label="Search upcoming hackathons"
-            className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-[#e9e5dd] bg-white text-[#1c1b1b] placeholder:text-[#746e65] focus:outline-none focus:ring-1 focus:ring-[#ffd84d] focus:border-[#d0c6ae] transition-colors duration-150"
-          />
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2.5">
+        <ExpandableSearch
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Search hackathons..."
+          ariaLabel="Search upcoming hackathons"
+        />
 
         <SelectMenu
           value={campusFilter}
           options={CAMPUS_OPTIONS}
           onChange={(val) => setCampusFilter(val as CampusType | 'ALL')}
           ariaLabel="Filter by campus"
-          className="sm:w-52 shrink-0"
+          className="w-48 sm:w-52 shrink-0"
           menuAlign="right"
         />
       </div>
 
       {/* Upcoming Hackathons Grid */}
       {filteredHackathons.length === 0 ? (
-        <div className="bg-white border border-[#e9e5dd] rounded-2xl p-10 text-center space-y-3.5">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#fff3c9] border border-[#f0d98c] flex items-center justify-center p-2">
-            <img
-              src={QUACKATHON_MINI_LOGO_SRC}
-              alt="Quackathon"
-              className="w-full h-full object-contain"
-            />
-          </div>
-          <div className="space-y-1">
+        <div className="bg-white border border-[#e9e5dd] rounded-2xl px-6 py-10 sm:p-12 text-center space-y-3.5">
+          <div className="space-y-1.5">
             <h2 className="text-base font-bold text-[#1c1b1b]">
               {searchQuery.trim() || campusFilter !== 'ALL'
                 ? 'No upcoming hackathons match your search'
@@ -743,6 +836,255 @@ export const HackathonsView: React.FC<HackathonsViewProps> = ({
             </nav>
           )}
         </div>
+      )}
+
+      {/* ==================================================================== */}
+      {/* PAST HACKATHONS SUBSECTION (Read-only archive, no registration)      */}
+      {/* ==================================================================== */}
+      {(isLoadingPast || filteredPastHackathons.length > 0) && (
+        <section
+          aria-labelledby="past-hackathons-heading"
+          data-testid="past-hackathons-section"
+          className="space-y-4 pt-6 border-t border-[#e9e5dd]"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2
+                id="past-hackathons-heading"
+                className="text-lg font-bold tracking-tight text-[#1c1b1b]"
+              >
+                Past Hackathons
+              </h2>
+              <p className="text-xs text-[#746e65] mt-0.5 tabular-nums">
+                {isLoadingPast && filteredPastHackathons.length === 0
+                  ? 'Loading past events...'
+                  : `${filteredPastHackathons.length} ${
+                      filteredPastHackathons.length === 1
+                        ? 'past event'
+                        : 'past events'
+                    } · Read-only archive`}
+              </p>
+            </div>
+          </div>
+
+          <SkeletonHandoff
+            loading={isLoadingPast && filteredPastHackathons.length === 0}
+            className="rounded-2xl"
+            skeleton={
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {[0, 1, 2, 3].map((idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-2xl border border-[#e9e5dd] bg-[#faf8f2] p-5 flex items-center gap-3.5"
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-[#ebe6dc] shrink-0" />
+                    <div className="flex-1 space-y-2">
+                      <div className="h-3.5 w-3/5 rounded bg-[#ebe6dc]" />
+                      <div className="h-2.5 w-2/5 rounded bg-[#f1ede5]" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            }
+          >
+          {filteredPastHackathons.length > 0 && (
+            <div className="space-y-5">
+              <div
+                className="grid grid-cols-1 md:grid-cols-2 gap-4"
+                data-testid="past-hackathons-grid"
+              >
+                {pastPagination.pageItems.map((h) => {
+                  const metaParts = [h.venue?.campus, h.organizer].filter(
+                    Boolean
+                  );
+                  return (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => setSelectedPastHackathon(h)}
+                      data-testid={`past-hackathon-card-${h.id}`}
+                      className="quack-interactive-card group w-full text-left bg-[#faf8f2]/70 hover:bg-white border border-[#e9e5dd] rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-4 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#bd920c]"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-[#f1ede6] border border-[#e4ded2] flex items-center justify-center shrink-0 text-[#746e65]">
+                          <Calendar className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="text-sm sm:text-base font-semibold text-[#1c1b1b] truncate group-hover:text-[#4d4634] transition-colors duration-150">
+                            {h.name}
+                          </h3>
+                          <p className="text-xs text-[#746e65] mt-0.5 tabular-nums truncate">
+                            {formatEventDateDisplayIST(h)}
+                          </p>
+                          {metaParts.length > 0 && (
+                            <p className="text-[11px] text-[#8a8377] mt-0.5 truncate">
+                              {metaParts.join(' · ')}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-medium text-[#746e65] shrink-0">
+                        Ended
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {pastPagination.showPagination && (
+                <nav
+                  aria-label="Past hackathons pagination"
+                  data-testid="past-hackathons-pagination"
+                  className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-[#e9e5dd]"
+                >
+                  <p className="text-xs text-[#746e65] tabular-nums">
+                    Showing {pastPagination.startIndex}–{pastPagination.endIndex}{' '}
+                    of {pastPagination.totalItems} past hackathons
+                  </p>
+                  <div className="flex items-center gap-1.5 flex-wrap justify-center">
+                    <button
+                      type="button"
+                      disabled={!pastPagination.hasPrevious}
+                      onClick={() =>
+                        setPastCurrentPage((p) => Math.max(1, p - 1))
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#e9e5dd] bg-white hover:bg-[#f6f3eb] text-xs font-semibold text-[#1c1b1b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 cursor-pointer"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>Previous</span>
+                    </button>
+
+                    {pastPagination.pageNumbers.map((pageNum) => {
+                      const isCurrent = pageNum === pastPagination.currentPage;
+                      return (
+                        <button
+                          key={pageNum}
+                          type="button"
+                          aria-current={isCurrent ? 'page' : undefined}
+                          onClick={() => setPastCurrentPage(pageNum)}
+                          className={`min-w-[34px] h-[32px] px-2.5 rounded-lg border text-xs font-semibold tabular-nums transition-colors duration-150 cursor-pointer ${
+                            isCurrent
+                              ? 'bg-[#f1ede6] border-[#d0c6ae] text-[#1c1b1b] font-bold'
+                              : 'bg-white border-[#e9e5dd] text-[#4d4634] hover:bg-[#f6f3eb]'
+                          }`}
+                        >
+                          {pageNum}
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      disabled={!pastPagination.hasNext}
+                      onClick={() =>
+                        setPastCurrentPage((p) =>
+                          Math.min(pastPagination.totalPages, p + 1)
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#e9e5dd] bg-white hover:bg-[#f6f3eb] text-xs font-semibold text-[#1c1b1b] disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 cursor-pointer"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </nav>
+              )}
+            </div>
+          )}
+          </SkeletonHandoff>
+        </section>
+      )}
+
+      {/* ==================================================================== */}
+      {/* READ-ONLY PAST HACKATHON DETAILS MODAL (No registration option)      */}
+      {/* ==================================================================== */}
+      {selectedPastHackathon && (
+        <Modal
+          title={selectedPastHackathon.name}
+          subtitle={`${formatEventTypeCategoryLabel(selectedPastHackathon.eventType)} · ${selectedPastHackathon.organizer}`}
+          headerIcon={<Calendar className="w-4 h-4 text-[#746e65]" />}
+          maxWidthClass="max-w-lg"
+          onClose={() => setSelectedPastHackathon(null)}
+          footer={
+            <button
+              type="button"
+              onClick={() => setSelectedPastHackathon(null)}
+              className="px-4 py-2 rounded-xl border border-[#e9e5dd] bg-white hover:bg-[#f6f3eb] text-xs font-semibold text-[#1c1b1b] transition-colors duration-150 cursor-pointer"
+            >
+              Close
+            </button>
+          }
+        >
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#faf8f2] border border-[#e9e5dd] rounded-xl p-4">
+              <div>
+                <div className="text-[11px] font-medium text-[#746e65]">
+                  Event Date
+                </div>
+                <div className="font-semibold text-[#1c1b1b] mt-0.5 tabular-nums">
+                  {formatEventDateDisplayIST(selectedPastHackathon)}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[11px] font-medium text-[#746e65] flex items-center gap-1">
+                  <MapPin className="w-3 h-3" />
+                  <span>Venue &amp; Format</span>
+                </div>
+                <div className="font-semibold text-[#1c1b1b] mt-0.5">
+                  {selectedPastHackathon.format === 'online'
+                    ? 'Online'
+                    : [
+                        selectedPastHackathon.venue?.name,
+                        selectedPastHackathon.venue?.campus,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || 'PES University'}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[11px] font-medium text-[#746e65]">
+                  Organizer
+                </div>
+                <div className="font-semibold text-[#1c1b1b] mt-0.5">
+                  {selectedPastHackathon.organizer || 'PES University'}
+                </div>
+              </div>
+
+              {selectedPastHackathon.minTeamSize !== null &&
+                selectedPastHackathon.maxTeamSize !== null && (
+                  <div>
+                    <div className="text-[11px] font-medium text-[#746e65] flex items-center gap-1">
+                      <Users className="w-3 h-3" />
+                      <span>Team Size</span>
+                    </div>
+                    <div className="font-semibold text-[#1c1b1b] mt-0.5 tabular-nums">
+                      {selectedPastHackathon.minTeamSize ===
+                      selectedPastHackathon.maxTeamSize
+                        ? `${selectedPastHackathon.minTeamSize} members`
+                        : `${selectedPastHackathon.minTeamSize}–${selectedPastHackathon.maxTeamSize} members`}
+                    </div>
+                  </div>
+                )}
+            </div>
+
+            {selectedPastHackathon.description && (
+              <div className="space-y-1.5">
+                <div className="font-semibold text-[#1c1b1b] text-xs">
+                  Overview
+                </div>
+                <p className="text-[#4d4634] whitespace-pre-line leading-relaxed text-xs">
+                  {selectedPastHackathon.description}
+                </p>
+              </div>
+            )}
+
+            <p className="text-[11px] text-[#746e65] pt-2 border-t border-[#f1ede6]">
+              This event has already ended. Shown for reference only.
+            </p>
+          </div>
+        </Modal>
       )}
 
       {/* ==================================================================== */}
@@ -959,13 +1301,23 @@ export const HackathonsView: React.FC<HackathonsViewProps> = ({
         >
           <div className="space-y-4">
             {/* Source Method Tabs */}
-            <div className="flex rounded-xl border border-[#e9e5dd] p-1 bg-[#faf8f2]">
+            <div
+              ref={submissionTabsRef}
+              className="relative flex rounded-xl border border-[#e9e5dd] p-1 bg-[#faf8f2]"
+            >
+              <GlideTabPill
+                containerRef={submissionTabsRef}
+                activeKey={submissionTab}
+                orientation="horizontal"
+                className="rounded-lg bg-white border border-[#e9e5dd] shadow-2xs"
+              />
               <button
                 type="button"
+                data-glide-key="url"
                 onClick={() => setSubmissionTab('url')}
-                className={`flex-1 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 ${
+                className={`relative z-10 flex-1 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 ${
                   submissionTab === 'url'
-                    ? 'bg-white text-[#1c1b1b] shadow-2xs border border-[#e9e5dd]'
+                    ? 'text-[#1c1b1b]'
                     : 'text-[#746e65] hover:text-[#1c1b1b]'
                 }`}
               >
@@ -974,10 +1326,11 @@ export const HackathonsView: React.FC<HackathonsViewProps> = ({
               </button>
               <button
                 type="button"
+                data-glide-key="file"
                 onClick={() => setSubmissionTab('file')}
-                className={`flex-1 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 ${
+                className={`relative z-10 flex-1 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors duration-150 ${
                   submissionTab === 'file'
-                    ? 'bg-white text-[#1c1b1b] shadow-2xs border border-[#e9e5dd]'
+                    ? 'text-[#1c1b1b]'
                     : 'text-[#746e65] hover:text-[#1c1b1b]'
                 }`}
               >
@@ -999,30 +1352,26 @@ export const HackathonsView: React.FC<HackathonsViewProps> = ({
                     placeholder="https://events.pes.edu/... or Unstop / Devfolio link"
                     className="flex-1 px-3 py-2 text-xs rounded-xl border border-[#e9e5dd] bg-[#faf8f2] text-[#1c1b1b] font-mono focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#ffd84d]"
                   />
-                  <button
+                  <ProgressSubmitButton
                     type="button"
-                    disabled={isExtractingLive}
-                    onClick={handleFetchUrlPreview}
-                    className="px-3.5 py-2 rounded-xl bg-[#24211c] hover:bg-[#3a352d] text-white text-xs font-semibold shrink-0 cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors duration-150"
-                  >
-                    {isExtractingLive && (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    )}
-                    <span>
-                      {isExtractingLive ? 'Verifying...' : 'Verify & Extract'}
-                    </span>
-                  </button>
+                    status={isExtractingLive ? 'loading' : extractBtnStatus}
+                    onClick={async () => {
+                      setExtractBtnStatus('loading');
+                      await handleFetchUrlPreview();
+                      setExtractBtnStatus('success');
+                      window.setTimeout(() => setExtractBtnStatus('idle'), 1200);
+                    }}
+                    idleLabel="Verify & Extract"
+                    successLabel="Verified"
+                    className="shrink-0 min-h-[36px] text-xs"
+                  />
                 </div>
 
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-[#746e65] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={useAiFallbackForUrl}
-                    onChange={(e) => setUseAiFallbackForUrl(e.target.checked)}
-                    className="rounded border-[#d0c6ae]"
-                  />
-                  <span>Use AI fallback if event page is unstructured</span>
-                </label>
+                <SquashToggle
+                  checked={useAiFallbackForUrl}
+                  onChange={setUseAiFallbackForUrl}
+                  label="Use AI fallback if event page is unstructured"
+                />
 
                 {originalSubmissionUrl && (
                   <div className="p-2.5 rounded-xl bg-[#faf8f2] border border-[#e9e5dd] text-[11px] space-y-1">

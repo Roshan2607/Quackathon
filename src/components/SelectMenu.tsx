@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
+import { OriginAwareMenu, computeMenuOrigin } from './MotionPrimitives';
 
 export interface SelectMenuOption {
   value: string;
@@ -38,7 +39,12 @@ export const SelectMenu: React.FC<SelectMenuProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [highlightedIdx, setHighlightedIdx] = useState<number>(-1);
+  const [menuOrigin, setMenuOrigin] = useState<{ x: string; y: string }>({
+    x: menuAlign === 'right' ? '92%' : '8%',
+    y: '0%',
+  });
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const listboxId = useId();
 
   const selectedOption = options.find((opt) => opt.value === value);
@@ -57,7 +63,8 @@ export const SelectMenu: React.FC<SelectMenuProps> = ({
     return () => document.removeEventListener('mousedown', handlePointerDown);
   }, [open]);
 
-  const openMenu = () => {
+  const openMenu = (e?: React.MouseEvent<HTMLButtonElement>) => {
+    setMenuOrigin(computeMenuOrigin(e ?? null, triggerRef.current, menuAlign, 'top'));
     const idx = options.findIndex((o) => o.value === value);
     setHighlightedIdx(idx >= 0 ? idx : 0);
     setOpen(true);
@@ -105,12 +112,13 @@ export const SelectMenu: React.FC<SelectMenuProps> = ({
   return (
     <div ref={containerRef} className={`relative ${className}`}>
       <button
+        ref={triggerRef}
         type="button"
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listboxId}
-        onClick={() => (open ? setOpen(false) : openMenu())}
+        onClick={(e) => (open ? setOpen(false) : openMenu(e))}
         onKeyDown={handleKeyDown}
         className={`w-full flex items-center justify-between gap-2.5 bg-white border border-[#e9e5dd] hover:border-[#d0c6ae] text-[#1c1b1b] text-xs font-semibold rounded-xl px-3.5 py-2.5 shadow-2xs transition-colors duration-150 cursor-pointer ${buttonClassName}`}
       >
@@ -124,15 +132,17 @@ export const SelectMenu: React.FC<SelectMenuProps> = ({
         />
       </button>
 
-      {open && (
-        <ul
-          id={listboxId}
-          role="listbox"
-          aria-label={ariaLabel}
-          className={`quack-dropdown-enter absolute z-50 mt-1.5 min-w-full w-max max-w-[340px] max-h-64 overflow-y-auto rounded-xl bg-white border border-[#e9e5dd] shadow-[0_14px_34px_-12px_rgba(36,33,28,0.22)] p-1.5 space-y-0.5 ${
-            menuAlign === 'right' ? 'right-0' : 'left-0'
-          }`}
-        >
+      <OriginAwareMenu
+        open={open}
+        origin={menuOrigin}
+        role="listbox"
+        id={listboxId}
+        ariaLabel={ariaLabel}
+        className={`absolute z-50 mt-1.5 min-w-full w-max max-w-[340px] max-h-64 overflow-y-auto rounded-xl bg-white border border-[#e9e5dd] shadow-[0_14px_34px_-12px_rgba(36,33,28,0.22)] ${
+          menuAlign === 'right' ? 'right-0' : 'left-0'
+        }`}
+      >
+        <ul className="p-1.5 space-y-0.5">
           {options.map((opt, idx) => {
             const isSelected = opt.value === value;
             const isHighlighted = idx === highlightedIdx;
@@ -180,7 +190,7 @@ export const SelectMenu: React.FC<SelectMenuProps> = ({
             );
           })}
         </ul>
-      )}
+      </OriginAwareMenu>
     </div>
   );
 };

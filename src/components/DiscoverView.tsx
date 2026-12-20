@@ -1,5 +1,12 @@
 import React, { useMemo, useState, useRef, useEffect, useCallback } from 'react';
 import {
+  motion,
+  useMotionValue,
+  useSpring,
+  useTransform,
+  useVelocity,
+} from 'motion/react';
+import {
   BlockRecord,
   CandidateCard,
   DiscoveryMode,
@@ -19,7 +26,7 @@ import { formatEventDateDisplayIST } from '../lib/eventsAndAnnouncements';
 import { filterUpcomingStudentHackathons } from '../lib/pagination';
 import { StudentAvatar } from './StudentAvatar';
 import { SelectMenu, SelectMenuOption } from './SelectMenu';
-import { QUACKATHON_MINI_LOGO_SRC } from './LoginPage';
+import { LiquidHeart, MagneticButton } from './MotionPrimitives';
 import {
   AlertTriangle,
   Calendar,
@@ -27,7 +34,6 @@ import {
   ExternalLink,
   FlaskConical,
   Github,
-  Heart,
   RefreshCw,
   RotateCcw,
   UserPlus,
@@ -104,7 +110,23 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
   const [dragOffsetX, setDragOffsetX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [isJoiningPool, setIsJoiningPool] = useState(false);
+  const [heartHovered, setHeartHovered] = useState(false);
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  // Velocity-proportional tilt for the draggable swipe card (clamped ±12°)
+  const cardX = useMotionValue(0);
+  const cardVelocityX = useVelocity(cardX);
+  const rawVelocityTilt = useTransform(
+    cardVelocityX,
+    [-1400, 0, 1400],
+    [-12, 0, 12],
+    { clamp: true }
+  );
+  const smoothRotate = useSpring(rawVelocityTilt, {
+    stiffness: 320,
+    damping: 26,
+    mass: 0.55,
+  });
 
   // Separate upcoming matchable hackathons from closed/past ones
   const upcomingMatchableHackathons = useMemo(
@@ -285,9 +307,10 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         onSwipeDecision(card, decision);
         setExitingCard(null);
         setDragOffsetX(0);
+        cardX.set(0);
       }, 175);
     },
-    [exitingCard, onSwipeDecision]
+    [exitingCard, onSwipeDecision, cardX]
   );
 
   // Keyboard accessibility: Left arrow = Pass, Right arrow = Interested
@@ -331,7 +354,9 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
 
   const handlePointerMove = (e: React.PointerEvent) => {
     if (!isDragging || !dragStartRef.current) return;
-    setDragOffsetX(e.clientX - dragStartRef.current.x);
+    const dx = e.clientX - dragStartRef.current.x;
+    cardX.set(dx);
+    setDragOffsetX(dx);
   };
 
   const handlePointerUp = () => {
@@ -340,6 +365,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
     dragStartRef.current = null;
     if (!topCard) {
       setDragOffsetX(0);
+      cardX.set(0);
       return;
     }
     if (dragOffsetX > 95) {
@@ -348,6 +374,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       triggerDecision(topCard, 'passed');
     } else {
       setDragOffsetX(0);
+      cardX.set(0);
     }
   };
 
@@ -390,21 +417,26 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       : Math.min(1, Math.max(0, (-dragOffsetX - 24) / 80));
 
     return (
-      <div
+      <motion.div
         key={card.id}
         data-testid={`discover-card-${card.id}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        style={{
-          transform: `translate3d(${tx}px, 0, 0) rotate(${rot}deg)`,
+        animate={{
+          x: tx,
           opacity: isExiting ? 0 : 1,
-          transition: isDragging
-            ? 'none'
-            : 'transform 175ms cubic-bezier(0.22, 1, 0.36, 1), opacity 175ms ease-out',
         }}
-        className="quack-card-in relative select-none touch-pan-y bg-white rounded-3xl border border-[#e9e5dd] shadow-[0_14px_36px_-18px_rgba(36,33,28,0.16)] overflow-hidden cursor-grab active:cursor-grabbing"
+        transition={
+          isDragging
+            ? { duration: 0 }
+            : { type: 'spring', stiffness: 360, damping: 28, mass: 0.7 }
+        }
+        style={{
+          rotate: isExiting ? rot : smoothRotate,
+        }}
+        className="quack-card-in relative select-none touch-pan-y bg-white rounded-3xl border border-[#e9e5dd] shadow-[0_14px_36px_-18px_rgba(36,33,28,0.16)] overflow-hidden cursor-grab active:cursor-grabbing will-change-transform"
       >
         {/* Directional Swipe Stamps */}
         {rightOpacity > 0.02 && (
@@ -599,15 +631,22 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
             <button
               type="button"
               data-testid="discover-interested-btn"
+              onMouseEnter={() => setHeartHovered(true)}
+              onMouseLeave={() => setHeartHovered(false)}
               onClick={() => triggerDecision(card, 'interested')}
               className="flex-1 max-w-[180px] inline-flex items-center justify-center gap-2 py-3 px-5 rounded-2xl bg-[#ffd84d] hover:bg-[#ffe06b] border border-[#e5be35] active:scale-[0.97] text-[#1c1b1b] text-sm font-bold shadow-xs transition-all duration-150 cursor-pointer"
             >
-              <Heart className="w-4 h-4 fill-current" />
+              <LiquidHeart
+                filled={heartHovered || exitingCard?.direction === 'right' || dragOffsetX > 36}
+                size={18}
+                fillColor="#e11d48"
+                strokeColor="#1c1b1b"
+              />
               <span>Interested</span>
             </button>
           </div>
         </div>
-      </div>
+      </motion.div>
     );
   };
 
@@ -724,14 +763,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
       {/* STATE 1: NO UPCOMING MATCHABLE HACKATHONS IN LIVE BACKEND            */}
       {/* ==================================================================== */}
       {selectableHackathons.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-[#e9e5dd] p-8 sm:p-10 text-center space-y-4">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-[#fff3c9] border border-[#f0d98c] flex items-center justify-center p-2.5">
-            <img
-              src={QUACKATHON_MINI_LOGO_SRC}
-              alt="Quackathon"
-              className="w-full h-full object-contain"
-            />
-          </div>
+        <div className="bg-white rounded-2xl border border-[#e9e5dd] px-6 py-10 sm:p-12 text-center space-y-4">
           <div className="space-y-1.5">
             <h2 className="text-lg font-bold text-[#1c1b1b]">
               No upcoming hackathons open for matching
@@ -753,15 +785,15 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               </button>
             )}
             {devTestingAvailable && onToggleDevTestingMode && (
-              <button
+              <MagneticButton
                 type="button"
-                data-testid="empty-enable-dev-testing"
+                testId="empty-enable-dev-testing"
                 onClick={() => onToggleDevTestingMode(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#ffd84d] hover:bg-[#ffe06b] border border-[#e5be35] text-xs font-bold text-[#1c1b1b] shadow-2xs transition-colors duration-150 cursor-pointer"
+                className="px-4 py-2.5 rounded-xl bg-[#ffd84d] hover:bg-[#ffe06b] border border-[#e5be35] text-[#1c1b1b] text-xs font-bold shadow-2xs transition-colors duration-150 cursor-pointer"
               >
                 <FlaskConical className="w-3.5 h-3.5" />
                 <span>Test Swiping in Dev Sandbox</span>
-              </button>
+              </MagneticButton>
             )}
           </div>
         </div>
@@ -796,30 +828,23 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
               Your profile stays private until you explicitly join an event&apos;s teammate pool. Join to view compatible PESU builders for this hackathon.
             </p>
           </div>
-          <button
+          <MagneticButton
             type="button"
             disabled={isJoiningPool}
             onClick={() => void handleJoinPool()}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#ffd84d] hover:bg-[#ffe06b] border border-[#e5be35] text-[#1c1b1b] text-xs font-bold shadow-xs transition-colors duration-150 cursor-pointer disabled:opacity-60"
+            className="px-5 py-2.5 rounded-xl bg-[#ffd84d] hover:bg-[#ffe06b] border border-[#e5be35] text-[#1c1b1b] text-xs font-bold shadow-xs transition-colors duration-150 cursor-pointer disabled:opacity-60"
           >
             <UserPlus className="w-4 h-4" />
             <span>
               {isJoiningPool ? 'Joining...' : 'Join Teammate Matching Pool'}
             </span>
-          </button>
+          </MagneticButton>
         </div>
       ) : viewerTeamIsFull ? (
         /* ================================================================== */
         /* STATE 4: VIEWER'S TEAM IS ALREADY FULL                             */
         /* ================================================================== */
-        <div className="bg-white rounded-3xl border border-[#e9e5dd] p-8 text-center space-y-3.5">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#fff3c9] border border-[#f0d98c] flex items-center justify-center p-2">
-            <img
-              src={QUACKATHON_MINI_LOGO_SRC}
-              alt="Quackathon"
-              className="w-full h-full object-contain"
-            />
-          </div>
+        <div className="bg-white rounded-2xl border border-[#e9e5dd] px-6 py-10 sm:p-10 text-center space-y-3.5">
           <h2 className="text-base font-bold text-[#1c1b1b]">
             Your team is full for {selectedHackathon.name}
           </h2>
@@ -851,14 +876,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         /* ================================================================== */
         /* STATE 5A: NO OTHER ELIGIBLE STUDENTS IN POOL YET                   */
         /* ================================================================== */
-        <div className="bg-white rounded-3xl border border-[#e9e5dd] p-8 sm:p-10 text-center space-y-4">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-[#fff3c9] border border-[#f0d98c] flex items-center justify-center p-2.5">
-            <img
-              src={QUACKATHON_MINI_LOGO_SRC}
-              alt="Quackathon"
-              className="w-full h-full object-contain"
-            />
-          </div>
+        <div className="bg-white rounded-2xl border border-[#e9e5dd] px-6 py-10 sm:p-12 text-center space-y-4">
           <div className="space-y-1.5">
             <h2 className="text-base font-bold text-[#1c1b1b]">
               No other eligible students in {selectedHackathon.name} yet
@@ -882,14 +900,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({
         /* ================================================================== */
         /* STATE 5B: ALL AVAILABLE CANDIDATES REVIEWED                        */
         /* ================================================================== */
-        <div className="bg-white rounded-3xl border border-[#e9e5dd] p-8 sm:p-10 text-center space-y-4">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-[#fff3c9] border border-[#f0d98c] flex items-center justify-center p-2.5">
-            <img
-              src={QUACKATHON_MINI_LOGO_SRC}
-              alt="Quackathon"
-              className="w-full h-full object-contain"
-            />
-          </div>
+        <div className="bg-white rounded-2xl border border-[#e9e5dd] px-6 py-10 sm:p-12 text-center space-y-4">
           <div className="space-y-1.5">
             <h2 className="text-base font-bold text-[#1c1b1b]">
               You&apos;re all caught up for {selectedHackathon.name}

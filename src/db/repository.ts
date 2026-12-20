@@ -1702,7 +1702,31 @@ export async function loadBootstrapData(
       }
       return isEligibleTeamHackathonCatalogEvent(h);
     });
-    const hackathons = deduplicateHackathonCatalog(eligibleHackathons);
+    const rawCatalogHackathons = deduplicateHackathonCatalog(eligibleHackathons);
+    const todayIstForBootstrap = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const hackathons = isInitialScope
+      ? rawCatalogHackathons
+          .filter((h) => {
+            if (
+              h.status === 'completed' ||
+              h.status === 'archived' ||
+              h.status === 'draft'
+            ) {
+              return false;
+            }
+            const endRef = (h.endAt || h.startAt || '').slice(0, 10);
+            return !endRef || endRef >= todayIstForBootstrap;
+          })
+          .map((h) => ({
+            ...h,
+            fieldProvenance: {},
+          }))
+      : rawCatalogHackathons;
 
     // Only expose staged eventCandidates to admins or the student who submitted them
     const eventCandidates = candidateRows
